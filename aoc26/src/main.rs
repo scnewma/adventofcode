@@ -14,7 +14,7 @@ fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
     let days = [
-        // day01::run,
+        day01::run,
         // day02::run,
         // day03::run,
         // day04::run,
