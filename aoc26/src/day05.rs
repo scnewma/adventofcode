@@ -2,7 +2,6 @@ use std::str::FromStr;
 
 use anyhow::Context;
 use fxhash::FxHashSet;
-use itertools::Itertools;
 use num::Integer;
 
 pub fn run(input: &str) -> anyhow::Result<crate::SolveInfo> {
@@ -12,20 +11,27 @@ pub fn run(input: &str) -> anyhow::Result<crate::SolveInfo> {
     })
 }
 
-pub fn part01(input: &str) -> anyhow::Result<usize> {
+pub fn part01(input: &str) -> anyhow::Result<u32> {
     let mut btns = parse_buttons(input);
     btns.push(Button::Nop);
 
     let mut seen = FxHashSet::default();
+    let mut q = FxHashSet::from_iter([0]);
 
-    for perm in btns.iter().cycle().take(btns.len() * 3).permutations(3) {
-        let n = perm.iter().fold(0, |acc, btn| btn.press(acc));
-        seen.insert(n);
+    for _ in 0..3 {
+        let mut nq = FxHashSet::default();
+        for n in q.into_iter() {
+            btns.iter().for_each(|btn| {
+                nq.insert(btn.press(n));
+            });
+        }
+        seen.extend(nq.iter().copied());
+        q = nq;
     }
     Ok(seen.into_iter().sum())
 }
 
-pub fn part02(input: &str) -> anyhow::Result<usize> {
+pub fn part02(input: &str) -> anyhow::Result<u32> {
     let btns = parse_buttons(input);
 
     let mut seen = FxHashSet::default();
@@ -43,17 +49,17 @@ pub fn part02(input: &str) -> anyhow::Result<usize> {
 
 #[derive(Debug, Copy, Clone)]
 enum Button {
-    Number(usize),
-    Multiply(usize),
-    Divide(usize),
-    Replace(usize, usize),
+    Number(u32),
+    Multiply(u32),
+    Divide(u32),
+    Replace(u32, u32),
     Oct,
     Bksp,
     Nop,
 }
 
 impl Button {
-    fn press(&self, mut state: usize) -> usize {
+    fn press(&self, mut state: u32) -> u32 {
         let res = match self {
             Button::Nop => state,
             Button::Number(n) => state * 10 + n,
@@ -96,23 +102,23 @@ impl FromStr for Button {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let ctx = || format!("invalid button {s}");
-        let to_usize = |c: char| c.to_digit(10).unwrap() as usize;
+        let to_u32 = |c: char| c.to_digit(10).unwrap();
 
         let s = s.trim_start_matches('[').trim_end_matches(']');
         let mut chars = s.chars();
         let c = chars.next().with_context(ctx)?;
         let btn = match c {
-            '*' => Button::Multiply(to_usize(chars.next().with_context(ctx)?)),
-            '/' => Button::Divide(to_usize(chars.next().with_context(ctx)?)),
+            '*' => Button::Multiply(to_u32(chars.next().with_context(ctx)?)),
+            '/' => Button::Divide(to_u32(chars.next().with_context(ctx)?)),
             'o' => Button::Oct,
             'b' => Button::Bksp,
             '0'..='9' => {
-                let n = to_usize(c);
+                let n = to_u32(c);
 
                 match chars.next() {
                     Some('-') => {
                         chars.next().with_context(ctx)?; // skip >
-                        let (lhs, rhs) = (n, to_usize(chars.next().with_context(ctx)?));
+                        let (lhs, rhs) = (n, to_u32(chars.next().with_context(ctx)?));
                         Button::Replace(lhs, rhs)
                     }
                     None => Button::Number(n),
@@ -142,7 +148,7 @@ mod tests {
     fn test_button_press() {
         fn test(s: &str) {
             let (expected, buttons) = s.split_once(": ").unwrap();
-            let expected: usize = expected.parse().unwrap();
+            let expected: u32 = expected.parse().unwrap();
             let buttons = buttons.replace("]", "] ");
             let buttons = parse_buttons(&buttons);
             let result = buttons.iter().fold(0, |acc, btn| btn.press(acc));
