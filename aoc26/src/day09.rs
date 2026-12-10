@@ -1,5 +1,3 @@
-use itertools::{Itertools, iproduct};
-
 pub fn run(input: &str) -> anyhow::Result<crate::SolveInfo> {
     Ok(crate::SolveInfo {
         part01: part01(input)?.to_string(),
@@ -7,283 +5,199 @@ pub fn run(input: &str) -> anyhow::Result<crate::SolveInfo> {
     })
 }
 
-type Grid = Vec<Vec<char>>;
+const ALL_WIRES: [u8; 6] = *b"-|F7LJ";
+
+const L: u8 = 1 << 3;
+const R: u8 = 1 << 2;
+const U: u8 = 1 << 1;
+const D: u8 = 1;
+
+struct Grid {
+    cells: Vec<u8>,
+    stride: usize,
+}
+
+impl Grid {
+    fn parse(input: &str) -> Self {
+        let stride = input.find('\n').map_or(input.len(), |w| w + 1);
+        let mut cells = input.as_bytes().to_vec();
+        for c in &mut cells {
+            if *c == b'\n' {
+                *c = b'#';
+            }
+        }
+        Self { cells, stride }
+    }
+
+    fn offsets(&self) -> [(isize, u8); 4] {
+        let s = self.stride as isize;
+        [(-1, L), (1, R), (-s, U), (s, D)]
+    }
+
+    fn at(&self, i: usize) -> u8 {
+        self.cells.get(i).copied().unwrap_or(b'#')
+    }
+
+    fn next_empty(&self, from: usize) -> Option<usize> {
+        self.cells[from..]
+            .iter()
+            .position(|&c| c == b'.')
+            .map(|p| p + from)
+    }
+
+    fn neighbors(&self, i: usize) -> (u8, u8, u8, u8) {
+        let [l, r, u, d] = self
+            .offsets()
+            .map(|(off, _)| self.at(i.wrapping_add_signed(off)));
+        (l, r, u, d)
+    }
+}
 
 pub fn part01(input: &str) -> anyhow::Result<usize> {
-    let mut grid = input
-        .lines()
-        .map(|line| line.chars().collect_vec())
-        .collect_vec();
-
+    let mut grid = Grid::parse(input);
     while repair_traces(&mut grid) > 0 {}
-
     Ok(print_time(&grid))
 }
 
 pub fn part02(input: &str) -> anyhow::Result<usize> {
-    let mut grid = input
-        .lines()
-        .map(|line| line.chars().collect_vec())
-        .collect_vec();
-
+    let mut grid = Grid::parse(input);
     while repair_traces(&mut grid) > 0 {}
-    if !repair_traces2(&mut grid) {
+    if !repair_traces2(&mut grid, 0) {
         panic!("no solution found");
     }
-
     Ok(print_time(&grid))
 }
 
 fn print_time(grid: &Grid) -> usize {
-    let height = grid.len();
-    let width = grid[0].len();
-
-    let mut microsecs = 0;
-    for (row, col) in iproduct!(0..height, 0..width) {
-        let pos_factor = 1 + row + 1000 * col;
-        let base = match grid[row][col] {
-            '|' => 2,
-            '-' => 3,
-            'F' => 5,
-            '7' => 7,
-            'L' => 11,
-            'J' => 13,
-            _ => 0,
-        };
-        microsecs += base * pos_factor;
-    }
-    microsecs
+    grid.cells
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| {
+            let pos_factor = 1 + i / grid.stride + 1000 * (i % grid.stride);
+            let base = match c {
+                b'|' => 2,
+                b'-' => 3,
+                b'F' => 5,
+                b'7' => 7,
+                b'L' => 11,
+                b'J' => 13,
+                _ => 0,
+            };
+            base * pos_factor
+        })
+        .sum()
 }
 
-#[derive(Debug, PartialEq, Eq)]
-enum Direction {
-    Left,
-    Right,
-    Up,
-    Down,
-}
-
-impl Direction {
-    fn translate(&self, grid: &Grid, row: usize, col: usize) -> Option<(usize, usize)> {
-        let (dr, dc) = match self {
-            Direction::Left => (0, -1),
-            Direction::Right => (0, 1),
-            Direction::Up => (-1, 0),
-            Direction::Down => (1, 0),
-        };
-
-        let height = grid.len();
-        let width = grid[0].len();
-
-        match (row.checked_add_signed(dr), col.checked_add_signed(dc)) {
-            (None, _) | (_, None) => None,
-            (Some(nr), Some(nc)) => {
-                if nr >= height || nc >= width {
-                    None
-                } else {
-                    Some((nr, nc))
-                }
-            }
-        }
-    }
-}
 fn repair_traces(grid: &mut Grid) -> usize {
     let mut changes = 0;
-
-    let height = grid.len();
-    let width = grid[0].len();
-
-    for (row, col) in iproduct!(0..height, 0..width) {
-        let cell = grid[row][col];
-        if cell != '.' {
+    for i in 0..grid.cells.len() {
+        if grid.cells[i] != b'.' {
             continue;
         }
-
-        let neighbors: (char, char, char, char) = [
-            Direction::Left,
-            Direction::Right,
-            Direction::Up,
-            Direction::Down,
-        ]
-        .into_iter()
-        .map(|dir| match dir.translate(grid, row, col) {
-            None => '#',
-            Some((r, c)) => grid[r][c],
-        })
-        .collect_tuple()
-        .unwrap();
-
-        if let Some(new) = repair(&neighbors) {
-            grid[row][col] = new;
+        if let Some(new) = repair(&grid.neighbors(i)) {
+            grid.cells[i] = new;
             changes += 1;
         }
     }
-
     changes
 }
 
-fn repair_traces2(grid: &mut Grid) -> bool {
-    let Some((row, col)) = next_empty(grid) else {
+fn repair_traces2(grid: &mut Grid, from: usize) -> bool {
+    let Some(i) = grid.next_empty(from) else {
         return true;
     };
 
-    let neighbors: (char, char, char, char) = [
-        Direction::Left,
-        Direction::Right,
-        Direction::Up,
-        Direction::Down,
-    ]
-    .into_iter()
-    .map(|dir| match dir.translate(grid, row, col) {
-        None => '#',
-        Some((r, c)) => grid[r][c],
-    })
-    .collect_tuple()
-    .unwrap();
+    let (forced, open) = constraints(&grid.neighbors(i));
 
-    let (l, r, u, d) = neighbors;
-
-    let forced = (
-        matches!(l, '-' | 'F' | 'L'),
-        matches!(r, '-' | '7' | 'J'),
-        matches!(u, '|' | 'F' | '7'),
-        matches!(d, '|' | 'L' | 'J'),
-    );
-    let open = (
-        !matches!(l, '#' | '|' | '7' | 'J'),
-        !matches!(r, '#' | '|' | 'F' | 'L'),
-        !matches!(u, '#' | '-' | 'L' | 'J'),
-        !matches!(d, '#' | '-' | 'F' | '7'),
-    );
-
-    const ALL_WIRES: [char; 6] = ['-', '|', 'F', '7', 'L', 'J'];
     for wire in ALL_WIRES {
         let mask = wire_mask(wire);
+        if forced & mask == forced && open & mask == mask {
+            grid.cells[i] = wire;
 
-        let (fl, fr, fu, fd) = forced;
-        let (ol, or, ou, od) = open;
-        let (ml, mr, mu, md) = mask;
-
-        let fits = (fl && ml, fr && mr, fu && mu, fd && md) == forced
-            && (ol && ml, or && mr, ou && mu, od && md) == mask;
-        if fits {
-            grid[row][col] = wire;
-            if is_connected(grid, row, col) && next_empty(grid).is_some() {
-                grid[row][col] = '.';
-                return false;
+            if is_connected(grid, i) && grid.next_empty(i).is_some() {
+                continue;
             }
-
-            if repair_traces2(grid) {
+            if repair_traces2(grid, i) {
                 return true;
             }
-            grid[row][col] = '.';
         }
     }
+    grid.cells[i] = b'.';
 
     false
 }
 
-fn is_connected(grid: &Grid, start_row: usize, start_col: usize) -> bool {
-    let (mut row, mut col) = (start_row, start_col);
-    let mut prev: Option<(usize, usize)> = None;
+fn is_connected(grid: &Grid, start: usize) -> bool {
+    let mut i = start;
+    let mut prev = usize::MAX;
     loop {
-        if (row, col) == (start_row, start_col) && prev.is_some() {
+        let mask = wire_mask(grid.cells[i]);
+        let next = grid
+            .offsets()
+            .into_iter()
+            .filter(|&(_, bit)| mask & bit != 0)
+            .map(|(off, _)| i.wrapping_add_signed(off))
+            .find(|&n| n != prev && grid.cells.get(n).is_some_and(|&c| c != b'.'));
+
+        let Some(n) = next else {
+            return false;
+        };
+        prev = i;
+        i = n;
+        if i == start {
             return true;
         }
-
-        let mask = wire_mask(grid[row][col]);
-        let mut allowed_dirs = Vec::new();
-        if mask.0 {
-            allowed_dirs.push(Direction::Left);
-        }
-        if mask.1 {
-            allowed_dirs.push(Direction::Right);
-        }
-        if mask.2 {
-            allowed_dirs.push(Direction::Up);
-        }
-        if mask.3 {
-            allowed_dirs.push(Direction::Down);
-        }
-
-        let next = allowed_dirs.into_iter().find(|dir| {
-            dir.translate(grid, row, col)
-                .is_some_and(|(nr, nc)| grid[nr][nc] != '.' && Some((nr, nc)) != prev)
-        });
-
-        prev = Some((row, col));
-        match next {
-            Some(dir) => {
-                (row, col) = dir.translate(grid, row, col).unwrap();
-            }
-            None => break,
-        }
-    }
-    false
-}
-
-fn next_empty(grid: &Grid) -> Option<(usize, usize)> {
-    let height = grid.len();
-    let width = grid[0].len();
-    iproduct!(0..height, 0..width).find(|&(row, col)| grid[row][col] == '.')
-}
-
-// (left, right, up, down) connections -> wire
-fn wire_for(conn: (bool, bool, bool, bool)) -> Option<char> {
-    match conn {
-        (true, true, false, false) => Some('-'),
-        (false, false, true, true) => Some('|'),
-        (false, true, false, true) => Some('F'),
-        (true, false, false, true) => Some('7'),
-        (false, true, true, false) => Some('L'),
-        (true, false, true, false) => Some('J'),
-        _ => None,
     }
 }
 
-fn wire_mask(wire: char) -> (bool, bool, bool, bool) {
+fn wire_for(mask: u8) -> Option<u8> {
+    ALL_WIRES.into_iter().find(|&w| wire_mask(w) == mask)
+}
+
+fn wire_mask(wire: u8) -> u8 {
     match wire {
-        '-' => (true, true, false, false),
-        '|' => (false, false, true, true),
-        'F' => (false, true, false, true),
-        '7' => (true, false, false, true),
-        'L' => (false, true, true, false),
-        'J' => (true, false, true, false),
-        _ => unreachable!("wire \"{wire}\" unknown"),
+        b'-' => L | R,
+        b'|' => U | D,
+        b'F' => R | D,
+        b'7' => L | D,
+        b'L' => R | U,
+        b'J' => L | U,
+        _ => unreachable!("wire \"{}\" unknown", wire as char),
     }
 }
 
-// LRUD
-fn repair(&(l, r, u, d): &(char, char, char, char)) -> Option<char> {
-    let forced = (
-        matches!(l, '-' | 'F' | 'L'),
-        matches!(r, '-' | '7' | 'J'),
-        matches!(u, '|' | 'F' | '7'),
-        matches!(d, '|' | 'L' | 'J'),
-    );
-    let open = (
-        !matches!(l, '#' | '|' | '7' | 'J'),
-        !matches!(r, '#' | '|' | 'F' | 'L'),
-        !matches!(u, '#' | '-' | 'L' | 'J'),
-        !matches!(d, '#' | '-' | 'F' | '7'),
-    );
+fn repair(neighbors: &(u8, u8, u8, u8)) -> Option<u8> {
+    let (forced, open) = constraints(neighbors);
     wire_for(forced).or_else(|| wire_for(open))
+}
+
+fn constraints(&(l, r, u, d): &(u8, u8, u8, u8)) -> (u8, u8) {
+    let forced = (matches!(l, b'-' | b'F' | b'L') as u8) << 3
+        | (matches!(r, b'-' | b'7' | b'J') as u8) << 2
+        | (matches!(u, b'|' | b'F' | b'7') as u8) << 1
+        | matches!(d, b'|' | b'L' | b'J') as u8;
+    let open = (!matches!(l, b'#' | b'|' | b'7' | b'J') as u8) << 3
+        | (!matches!(r, b'#' | b'|' | b'F' | b'L') as u8) << 2
+        | (!matches!(u, b'#' | b'-' | b'L' | b'J') as u8) << 1
+        | !matches!(d, b'#' | b'-' | b'F' | b'7') as u8;
+    (forced, open)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use itertools::Itertools;
     use rstest::rstest;
 
     const INPUT: &str = include_str!("../inputs/day09.input.txt");
 
     #[rstest]
-    #[case("#.#.", Some('F'))]
-    #[case("F.#|", Some('7'))]
+    #[case("#.#.", Some(b'F'))]
+    #[case("F.#|", Some(b'7'))]
     #[case("....", None)]
-    fn test_repair(#[case] input: &str, #[case] expected: Option<char>) {
+    fn test_repair(#[case] input: &str, #[case] expected: Option<u8>) {
         assert!(input.len() == 4, "invalid test case");
-        let neighbors: (char, char, char, char) = input.chars().collect_tuple().unwrap();
+        let neighbors: (u8, u8, u8, u8) = input.bytes().collect_tuple().unwrap();
         assert_eq!(expected, repair(&neighbors));
     }
 
