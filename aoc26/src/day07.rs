@@ -20,7 +20,7 @@ pub fn part01(input: &str) -> anyhow::Result<String> {
     Ok(format!("{x},{y}"))
 }
 
-pub fn part02(input: &str) -> anyhow::Result<usize> {
+pub fn part02(_input: &str) -> anyhow::Result<usize> {
     Ok(0)
 }
 

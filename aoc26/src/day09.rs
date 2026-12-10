@@ -16,13 +16,22 @@ pub fn part01(input: &str) -> anyhow::Result<usize> {
         .collect_vec();
 
     while repair_traces(&mut grid) > 0 {}
-    // print_grid(&grid);
 
     Ok(print_time(&grid))
 }
 
 pub fn part02(input: &str) -> anyhow::Result<usize> {
-    Ok(0)
+    let mut grid = input
+        .lines()
+        .map(|line| line.chars().collect_vec())
+        .collect_vec();
+
+    while repair_traces(&mut grid) > 0 {}
+    if !repair_traces2(&mut grid) {
+        panic!("no solution found");
+    }
+
+    Ok(print_time(&grid))
 }
 
 fn print_time(grid: &Grid) -> usize {
@@ -113,6 +122,112 @@ fn repair_traces(grid: &mut Grid) -> usize {
     changes
 }
 
+fn repair_traces2(grid: &mut Grid) -> bool {
+    let Some((row, col)) = next_empty(grid) else {
+        return true;
+    };
+
+    let neighbors: (char, char, char, char) = [
+        Direction::Left,
+        Direction::Right,
+        Direction::Up,
+        Direction::Down,
+    ]
+    .into_iter()
+    .map(|dir| match dir.translate(grid, row, col) {
+        None => '#',
+        Some((r, c)) => grid[r][c],
+    })
+    .collect_tuple()
+    .unwrap();
+
+    let (l, r, u, d) = neighbors;
+
+    let forced = (
+        matches!(l, '-' | 'F' | 'L'),
+        matches!(r, '-' | '7' | 'J'),
+        matches!(u, '|' | 'F' | '7'),
+        matches!(d, '|' | 'L' | 'J'),
+    );
+    let open = (
+        !matches!(l, '#' | '|' | '7' | 'J'),
+        !matches!(r, '#' | '|' | 'F' | 'L'),
+        !matches!(u, '#' | '-' | 'L' | 'J'),
+        !matches!(d, '#' | '-' | 'F' | '7'),
+    );
+
+    const ALL_WIRES: [char; 6] = ['-', '|', 'F', '7', 'L', 'J'];
+    for wire in ALL_WIRES {
+        let mask = wire_mask(wire);
+
+        let (fl, fr, fu, fd) = forced;
+        let (ol, or, ou, od) = open;
+        let (ml, mr, mu, md) = mask;
+
+        let fits = (fl && ml, fr && mr, fu && mu, fd && md) == forced
+            && (ol && ml, or && mr, ou && mu, od && md) == mask;
+        if fits {
+            grid[row][col] = wire;
+            if is_connected(grid, row, col) && next_empty(grid).is_some() {
+                grid[row][col] = '.';
+                return false;
+            }
+
+            if repair_traces2(grid) {
+                return true;
+            }
+            grid[row][col] = '.';
+        }
+    }
+
+    false
+}
+
+fn is_connected(grid: &Grid, start_row: usize, start_col: usize) -> bool {
+    let (mut row, mut col) = (start_row, start_col);
+    let mut prev: Option<(usize, usize)> = None;
+    loop {
+        if (row, col) == (start_row, start_col) && prev.is_some() {
+            return true;
+        }
+
+        let mask = wire_mask(grid[row][col]);
+        let mut allowed_dirs = Vec::new();
+        if mask.0 {
+            allowed_dirs.push(Direction::Left);
+        }
+        if mask.1 {
+            allowed_dirs.push(Direction::Right);
+        }
+        if mask.2 {
+            allowed_dirs.push(Direction::Up);
+        }
+        if mask.3 {
+            allowed_dirs.push(Direction::Down);
+        }
+
+        let next = allowed_dirs.into_iter().find(|dir| {
+            dir.translate(grid, row, col)
+                .is_some_and(|(nr, nc)| grid[nr][nc] != '.' && Some((nr, nc)) != prev)
+        });
+
+        prev = Some((row, col));
+        match next {
+            Some(dir) => {
+                (row, col) = dir.translate(grid, row, col).unwrap();
+            }
+            None => break,
+        }
+    }
+    false
+}
+
+fn next_empty(grid: &Grid) -> Option<(usize, usize)> {
+    let height = grid.len();
+    let width = grid[0].len();
+    iproduct!(0..height, 0..width).find(|&(row, col)| grid[row][col] == '.')
+}
+
 // (left, right, up, down) connections -> wire
 fn wire_for(conn: (bool, bool, bool, bool)) -> Option<char> {
     match conn {
@@ -123,6 +238,18 @@ fn wire_for(conn: (bool, bool, bool, bool)) -> Option<char> {
         (false, true, true, false) => Some('L'),
         (true, false, true, false) => Some('J'),
         _ => None,
+    }
+}
+
+fn wire_mask(wire: char) -> (bool, bool, bool, bool) {
+    match wire {
+        '-' => (true, true, false, false),
+        '|' => (false, false, true, true),
+        'F' => (false, true, false, true),
+        '7' => (true, false, false, true),
+        'L' => (false, true, true, false),
+        'J' => (true, false, true, false),
+        _ => unreachable!("wire \"{wire}\" unknown"),
     }
 }
 
@@ -141,15 +268,6 @@ fn repair(&(l, r, u, d): &(char, char, char, char)) -> Option<char> {
         !matches!(d, '#' | '-' | 'F' | '7'),
     );
     wire_for(forced).or_else(|| wire_for(open))
-}
-
-fn print_grid(grid: &Grid) {
-    for r in 0..grid.len() {
-        (0..grid[0].len()).for_each(|c| {
-            print!("{}", grid[r][c]);
-        });
-        println!();
-    }
 }
 
 #[cfg(test)]
@@ -175,9 +293,9 @@ mod tests {
         assert_eq!(7900614718, ans);
     }
 
-    // #[test]
-    // fn test_part_two() {
-    //     let ans = part02(INPUT).unwrap();
-    //     assert_eq!(0, ans);
-    // }
+    #[test]
+    fn test_part_two() {
+        let ans = part02(INPUT).unwrap();
+        assert_eq!(8724107804, ans);
+    }
 }
