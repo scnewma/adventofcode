@@ -77,106 +77,7 @@ impl Direction {
             }
         }
     }
-
-    fn invert(&self) -> Direction {
-        match self {
-            Direction::Left => Direction::Right,
-            Direction::Right => Direction::Left,
-            Direction::Up => Direction::Down,
-            Direction::Down => Direction::Up,
-        }
-    }
-
-    fn pick(&self, neighbors: &(char, char, char, char)) -> char {
-        match self {
-            Direction::Left => neighbors.0,
-            Direction::Right => neighbors.1,
-            Direction::Up => neighbors.2,
-            Direction::Down => neighbors.3,
-        }
-    }
 }
-
-#[derive(Debug, PartialEq, Eq)]
-enum Wire {
-    H,  // -
-    V,  // |
-    TL, // F
-    TR, // 7
-    BL, // L
-    BR, // J
-}
-
-impl Wire {
-    fn connects_to(&self) -> [Direction; 2] {
-        use Direction::*;
-        match self {
-            Wire::H => [Left, Right],
-            Wire::V => [Up, Down],
-            Wire::TL => [Right, Down],
-            Wire::TR => [Left, Down],
-            Wire::BL => [Up, Right],
-            Wire::BR => [Left, Up],
-        }
-    }
-
-    fn connects_to2(&self) -> (bool, bool, bool, bool) {
-        match self {
-            Wire::H => (true, true, false, false),
-            Wire::V => (false, false, true, true),
-            Wire::TL => (false, true, false, true),
-            Wire::TR => (true, false, false, true),
-            Wire::BL => (false, true, true, false),
-            Wire::BR => (true, false, true, false),
-        }
-    }
-
-    fn cannot_connect_to(&self) -> [Direction; 2] {
-        use Direction::*;
-        match self {
-            Wire::H => [Up, Down],
-            Wire::V => [Left, Right],
-            _ => {
-                let [a, b] = self.connects_to();
-                [a.invert(), b.invert()]
-            }
-        }
-    }
-
-    fn from_char(ch: char) -> Option<Wire> {
-        use Wire::*;
-        match ch {
-            '-' => Some(H),
-            '|' => Some(V),
-            'F' => Some(TL),
-            '7' => Some(TR),
-            'L' => Some(BL),
-            'J' => Some(BR),
-            _ => None,
-        }
-    }
-
-    fn to_char(&self) -> char {
-        use Wire::*;
-        match self {
-            H => '-',
-            V => '|',
-            TL => 'F',
-            TR => '7',
-            BL => 'L',
-            BR => 'J',
-        }
-    }
-}
-
-macro_rules! dbg_if {
-       ($cond:expr, $($arg:tt)*) => {
-           if $cond {
-               println!($($arg)*);
-           }
-       };
-   }
-
 fn repair_traces(grid: &mut Grid) -> usize {
     let mut changes = 0;
 
@@ -184,20 +85,10 @@ fn repair_traces(grid: &mut Grid) -> usize {
     let width = grid[0].len();
 
     for (row, col) in iproduct!(0..height, 0..width) {
-        let debug = row == 0 && col == 1;
-        let debug = false;
-
         let cell = grid[row][col];
         if cell != '.' {
             continue;
         }
-
-        if debug {
-            print_grid(grid);
-            println!();
-        }
-
-        dbg_if!(debug, "{row},{col}");
 
         let neighbors: (char, char, char, char) = [
             Direction::Left,
@@ -222,46 +113,34 @@ fn repair_traces(grid: &mut Grid) -> usize {
     changes
 }
 
-// LRUD
-fn repair(neighbors: &(char, char, char, char)) -> Option<char> {
-    // println!(" {} ", neighbors.2);
-    // println!("{}@{}", neighbors.0, neighbors.1);
-    // println!(" {} ", neighbors.3);
-
-    use Direction::*;
-
-    let banned = (
-        neighbors.0 == '#'
-            || Wire::from_char(neighbors.0)
-                .is_some_and(|wire| !wire.connects_to().contains(&Right)),
-        neighbors.1 == '#'
-            || Wire::from_char(neighbors.1).is_some_and(|wire| !wire.connects_to().contains(&Left)),
-        neighbors.2 == '#'
-            || Wire::from_char(neighbors.2).is_some_and(|wire| !wire.connects_to().contains(&Down)),
-        neighbors.3 == '#'
-            || Wire::from_char(neighbors.3).is_some_and(|wire| !wire.connects_to().contains(&Up)),
-    );
-
-    let forced = (
-        Wire::from_char(neighbors.0).is_some_and(|wire| wire.connects_to().contains(&Right)),
-        Wire::from_char(neighbors.1).is_some_and(|wire| wire.connects_to().contains(&Left)),
-        Wire::from_char(neighbors.2).is_some_and(|wire| wire.connects_to().contains(&Down)),
-        Wire::from_char(neighbors.3).is_some_and(|wire| wire.connects_to().contains(&Up)),
-    );
-
-    const ALL_WIRES: [Wire; 6] = [Wire::H, Wire::V, Wire::TL, Wire::TR, Wire::BL, Wire::BR];
-    for possible_wire in ALL_WIRES {
-        let connects_to = possible_wire.connects_to2();
-        if connects_to == forced {
-            return Some(possible_wire.to_char());
-        }
-        let (l, r, u, d) = connects_to;
-        let wire_banned = (!l, !r, !u, !d);
-        if wire_banned == banned {
-            return Some(possible_wire.to_char());
-        }
+// (left, right, up, down) connections -> wire
+fn wire_for(conn: (bool, bool, bool, bool)) -> Option<char> {
+    match conn {
+        (true, true, false, false) => Some('-'),
+        (false, false, true, true) => Some('|'),
+        (false, true, false, true) => Some('F'),
+        (true, false, false, true) => Some('7'),
+        (false, true, true, false) => Some('L'),
+        (true, false, true, false) => Some('J'),
+        _ => None,
     }
-    None
+}
+
+// LRUD
+fn repair(&(l, r, u, d): &(char, char, char, char)) -> Option<char> {
+    let forced = (
+        matches!(l, '-' | 'F' | 'L'),
+        matches!(r, '-' | '7' | 'J'),
+        matches!(u, '|' | 'F' | '7'),
+        matches!(d, '|' | 'L' | 'J'),
+    );
+    let open = (
+        !matches!(l, '#' | '|' | '7' | 'J'),
+        !matches!(r, '#' | '|' | 'F' | 'L'),
+        !matches!(u, '#' | '-' | 'L' | 'J'),
+        !matches!(d, '#' | '-' | 'F' | '7'),
+    );
+    wire_for(forced).or_else(|| wire_for(open))
 }
 
 fn print_grid(grid: &Grid) {
@@ -290,12 +169,12 @@ mod tests {
         assert_eq!(expected, repair(&neighbors));
     }
 
-    // #[test]
-    // fn test_part_one() {
-    //     let ans = part01(INPUT).unwrap();
-    //     assert_eq!(0, ans);
-    // }
-    //
+    #[test]
+    fn test_part_one() {
+        let ans = part01(INPUT).unwrap();
+        assert_eq!(7900614718, ans);
+    }
+
     // #[test]
     // fn test_part_two() {
     //     let ans = part02(INPUT).unwrap();
