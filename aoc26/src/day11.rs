@@ -21,62 +21,71 @@ pub fn part01(input: &str) -> anyhow::Result<isize> {
 }
 
 // foward with ranges
-// MIN - MAX
-// acc + X => MIN+X - MAX+X
-// X - acc => (X-MAX) - (X-MIN)
+// LO - HI
+// acc + X => LO+X - HI+X
+// X - acc => (X-HI) - (X-LO)
 // acc + X if acc < Y =>
-//   for acc<Y => MIN+X - (Y-1)+X
-//   for acc>=Y => Y-MAX
+//   for acc<Y => LO+X - (Y-1)+X
+//   for acc>=Y => Y-HI
 // acc + X if acc > Y =>
-//   for acc>Y => (Y+1)+X - MAX+X
-//   for acc<=Y => MIN - Y
+//   for acc>Y => (Y+1)+X - HI+X
+//   for acc<=Y => LO - Y
 // X - acc if acc < Y =>
-//   for acc<Y => X-(Y-1) - X-MIN
-//   for acc>=Y => Y - MAX
+//   for acc<Y => X-(Y-1) - X-LO
+//   for acc>=Y => Y - HI
 // X - acc if acc > Y =>
-//   for acc>Y => (X-MAX) - (X-(Y+1))
-//   for acc<=Y => MIN - Y
+//   for acc>Y => (X-HI) - (X-(Y+1))
+//   for acc<=Y => LO - Y
 
 pub fn part02(input: &str) -> anyhow::Result<usize> {
     let stmts = parse(input);
-    for stmt in stmts.iter().rev() {
+    let mut ranges = vec![(-isize::MAX as i128, isize::MAX as i128)];
+
+    // two things missing:
+    //   lo > hi continue
+    //   need to clamp values
+
+    for stmt in stmts {
         let mut next = vec![];
-        for acc in accs {
+        for (lo, hi) in ranges {
             match &stmt {
                 Expr::If { cond, then } => {
-                    if !cond.eval(acc) {
-                        next.push(acc);
-                    }
-
-                    let prev = match **then {
-                        Expr::Add(rhs) => acc - rhs,
-                        Expr::Sub(lhs) => lhs - acc,
-                        _ => {
-                            unreachable!("we don't support nested if statements around these parts")
+                    let y = cond.rhs as i128;
+                    match (&cond.cmp, &**then) {
+                        (Cmp::Lt, Expr::Add(x)) => {
+                            next.push((lo + *x as i128, (y - 1) + *x as i128));
+                            next.push((y, hi));
                         }
-                    };
-                    if cond.eval(prev) {
-                        next.push(prev);
+                        (Cmp::Gt, Expr::Add(x)) => {
+                            next.push(((y + 1) + *x as i128, hi + *x as i128));
+                            next.push((lo, y));
+                        }
+                        (Cmp::Lt, Expr::Sub(x)) => {
+                            next.push((*x as i128 - (y - 1), *x as i128 - lo));
+                            next.push((y, hi));
+                        }
+                        (Cmp::Gt, Expr::Sub(x)) => {
+                            next.push((*x as i128 - hi, *x as i128 - (y + 1)));
+                            next.push((lo, y));
+                        }
+                        _ => unreachable!(),
                     }
                 }
-                // acc = acc[prev] + N
-                // acc[prev] = acc - N
-                Expr::Add(rhs) => {
-                    next.push(acc - rhs);
+                Expr::Add(x) => {
+                    next.push((lo + *x as i128, hi + *x as i128));
                 }
-                // acc = N - acc[prev]
-                // acc + acc[prev] = N
-                // acc[prev] = N - acc
-                Expr::Sub(lhs) => {
-                    next.push(lhs - acc);
+                Expr::Sub(x) => {
+                    next.push((*x as i128 - hi, *x as i128 - lo));
                 }
             }
         }
-
-        accs = next;
+        ranges = next;
     }
 
-    Ok(accs.len())
+    Ok(ranges
+        .into_iter()
+        .filter(|&(lo, hi)| lo <= 2026 && 2026 <= hi)
+        .count())
 }
 
 type Number = isize;
