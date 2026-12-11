@@ -1,6 +1,6 @@
-use std::{collections::HashMap, str::FromStr};
+use std::str::FromStr;
 
-use anyhow::{Context, bail};
+use anyhow::bail;
 
 pub fn run(input: &str) -> anyhow::Result<crate::SolveInfo> {
     Ok(crate::SolveInfo {
@@ -11,21 +11,29 @@ pub fn run(input: &str) -> anyhow::Result<crate::SolveInfo> {
 
 pub fn part01(input: &str) -> anyhow::Result<isize> {
     let stmts = parse(input);
-    let mut scope = HashMap::new();
-    scope.insert("acc".to_owned(), 2026);
+    let mut acc = 2026;
     for stmt in stmts {
-        if let Some(new) = eval(stmt, &scope) {
-            scope.insert("acc".to_owned(), new);
+        if let Some(new) = eval(stmt, acc) {
+            acc = new;
         }
     }
-    scope.get("acc").copied().context("this is really bad")
+    Ok(acc)
 }
 
-pub fn part02(_input: &str) -> anyhow::Result<usize> {
+pub fn part02(input: &str) -> anyhow::Result<usize> {
+    //     let stmts = parse(input);
+    //     let mut acc = 2026;
+    //     for stmt in stmts {
+    //         match stmt {
+    //             Expr::If { cond, then } => todo!(),
+    //             Expr::Add(lhs, rhs) => todo!(),
+    //             Expr::Sub(lhs, rhs) => {}
+    //             _ => panic!(),
+    //         }
+    //     }
     Ok(0)
 }
 
-type Var = String;
 type Number = isize;
 
 #[derive(Debug)]
@@ -56,17 +64,17 @@ impl FromStr for Cmp {
 #[derive(Debug)]
 enum Expr {
     Num(Number),
-    Var(Var),
+    Acc,
     If { cond: Cond, then: Box<Expr> },
     Add(Box<Expr>, Box<Expr>),
     Sub(Box<Expr>, Box<Expr>),
 }
 
 impl Expr {
-    fn var_or_num(s: &str) -> Option<Self> {
+    fn acc_or_num(s: &str) -> Option<Self> {
         match s.chars().next()? {
             '0'..='9' | '-' => Some(Self::Num(s.parse().ok()?)),
-            'a'..='z' | 'A'..='Z' => Some(Self::Var(s.to_owned())),
+            'a'..='z' | 'A'..='Z' => Some(Self::Acc),
             _ => None,
         }
     }
@@ -76,9 +84,9 @@ fn parse(input: &str) -> Vec<Expr> {
     let mut exprs = Vec::new();
     for line in input.lines() {
         let mut words = line.split_whitespace().skip(2);
-        let lhs = Expr::var_or_num(words.next().unwrap()).unwrap();
+        let lhs = Expr::acc_or_num(words.next().unwrap()).unwrap();
         let op = words.next().unwrap();
-        let rhs = Expr::var_or_num(words.next().unwrap()).unwrap();
+        let rhs = Expr::acc_or_num(words.next().unwrap()).unwrap();
 
         let mut expr = match op {
             "+" => Expr::Add(Box::new(lhs), Box::new(rhs)),
@@ -88,9 +96,9 @@ fn parse(input: &str) -> Vec<Expr> {
 
         match words.next() {
             Some("if") => {
-                let lhs = Expr::var_or_num(words.next().unwrap()).unwrap();
+                let lhs = Expr::acc_or_num(words.next().unwrap()).unwrap();
                 let cmp: Cmp = words.next().unwrap().parse().unwrap();
-                let rhs = Expr::var_or_num(words.next().unwrap()).unwrap();
+                let rhs = Expr::acc_or_num(words.next().unwrap()).unwrap();
                 expr = Expr::If {
                     cond: Cond {
                         cmp,
@@ -109,28 +117,22 @@ fn parse(input: &str) -> Vec<Expr> {
     exprs
 }
 
-fn eval(expr: Expr, scope: &HashMap<String, Number>) -> Option<Number> {
+fn eval(expr: Expr, acc: isize) -> Option<Number> {
     match expr {
         Expr::Num(n) => Some(n),
-        Expr::Var(v) => {
-            if let Some(n) = scope.get(&v) {
-                Some(*n)
-            } else {
-                panic!("unbound variable {v}");
-            }
-        }
+        Expr::Acc => Some(acc),
         Expr::If { cond, then } => {
-            let lhs = eval(*cond.lhs, scope);
-            let rhs = eval(*cond.rhs, scope);
+            let lhs = eval(*cond.lhs, acc);
+            let rhs = eval(*cond.rhs, acc);
             let proceed = match cond.cmp {
                 Cmp::Lt => lhs < rhs,
                 Cmp::Gt => lhs > rhs,
             };
 
-            if proceed { eval(*then, scope) } else { None }
+            if proceed { eval(*then, acc) } else { None }
         }
-        Expr::Add(lhs, rhs) => Some(eval(*lhs, scope).unwrap() + eval(*rhs, scope).unwrap()),
-        Expr::Sub(lhs, rhs) => Some(eval(*lhs, scope).unwrap() - eval(*rhs, scope).unwrap()),
+        Expr::Add(lhs, rhs) => Some(eval(*lhs, acc).unwrap() + eval(*rhs, acc).unwrap()),
+        Expr::Sub(lhs, rhs) => Some(eval(*lhs, acc).unwrap() - eval(*rhs, acc).unwrap()),
     }
 }
 
