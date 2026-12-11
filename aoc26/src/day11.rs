@@ -26,14 +26,12 @@ pub fn part02(input: &str) -> anyhow::Result<usize> {
     // for stmt in stmts {
     //     match stmt {
     //         Expr::If { cond, then } => todo!(),
-    //         Expr::Add(lhs, rhs) => todo!(),
-    //         Expr::Sub(lhs, rhs) => {
-    //             if let Expr::Acc == *lhs {
-    //
-    //             } else {
-    //
-    //             }
+    //         // acc = acc[prev] + N
+    //         // acc[prev] = acc - N
+    //         Expr::Add(rhs) => {
+    //             acc = acc - eval(rhs, acc),
     //         }
+    //         Expr::Sub(lhs) => {}
     //         _ => panic!(),
     //     }
     // }
@@ -45,8 +43,7 @@ type Number = isize;
 #[derive(Debug)]
 struct Cond {
     cmp: Cmp,
-    lhs: Box<Expr>,
-    rhs: Box<Expr>,
+    rhs: Number,
 }
 
 #[derive(Debug)]
@@ -69,49 +66,42 @@ impl FromStr for Cmp {
 
 #[derive(Debug)]
 enum Expr {
-    Num(Number),
     Acc,
+    Num(Number),
     If { cond: Cond, then: Box<Expr> },
-    Add(Box<Expr>),
-    Sub(Box<Expr>),
-}
-
-impl Expr {
-    fn acc_or_num(s: &str) -> Option<Self> {
-        match s.chars().next()? {
-            '0'..='9' | '-' => Some(Self::Num(s.parse().ok()?)),
-            'a'..='z' | 'A'..='Z' => Some(Self::Acc),
-            _ => None,
-        }
-    }
+    Add(Number),
+    Sub(Number),
 }
 
 fn parse(input: &str) -> Vec<Expr> {
     let mut exprs = Vec::new();
     for line in input.lines() {
         let mut words = line.split_whitespace().skip(2);
-        let lhs = Expr::acc_or_num(words.next().unwrap()).unwrap();
-        let op = words.next().unwrap();
-        let rhs = Expr::acc_or_num(words.next().unwrap()).unwrap();
+        let (lhs, op, rhs) = (
+            words.next().unwrap(),
+            words.next().unwrap(),
+            words.next().unwrap(),
+        );
 
         let mut expr = match op {
             // lhs is always acc in +
-            "+" => Expr::Add(Box::new(rhs)),
+            "+" => Expr::Add(rhs.parse().unwrap()),
             // rhs is always acc in -
-            "-" => Expr::Sub(Box::new(lhs)),
+            "-" => Expr::Sub(lhs.parse().unwrap()),
             _ => panic!("invalid op {op}"),
         };
 
         match words.next() {
             Some("if") => {
-                let lhs = Expr::acc_or_num(words.next().unwrap()).unwrap();
-                let cmp: Cmp = words.next().unwrap().parse().unwrap();
-                let rhs = Expr::acc_or_num(words.next().unwrap()).unwrap();
+                let (_, op, rhs) = (
+                    words.next().unwrap(),
+                    words.next().unwrap(),
+                    words.next().unwrap(),
+                );
                 expr = Expr::If {
                     cond: Cond {
-                        cmp,
-                        lhs: Box::new(lhs),
-                        rhs: Box::new(rhs),
+                        cmp: op.parse().unwrap(),
+                        rhs: rhs.parse().unwrap(),
                     },
                     then: Box::new(expr),
                 }
@@ -130,17 +120,15 @@ fn eval(expr: Expr, acc: isize) -> Option<Number> {
         Expr::Num(n) => Some(n),
         Expr::Acc => Some(acc),
         Expr::If { cond, then } => {
-            let lhs = eval(*cond.lhs, acc);
-            let rhs = eval(*cond.rhs, acc);
             let proceed = match cond.cmp {
-                Cmp::Lt => lhs < rhs,
-                Cmp::Gt => lhs > rhs,
+                Cmp::Lt => acc < cond.rhs,
+                Cmp::Gt => acc > cond.rhs,
             };
 
             if proceed { eval(*then, acc) } else { None }
         }
-        Expr::Add(rhs) => Some(acc + eval(*rhs, acc).unwrap()),
-        Expr::Sub(lhs) => Some(eval(*lhs, acc).unwrap() - acc),
+        Expr::Add(rhs) => Some(acc + rhs),
+        Expr::Sub(lhs) => Some(lhs - acc),
     }
 }
 
