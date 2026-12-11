@@ -21,16 +21,22 @@ pub fn part01(input: &str) -> anyhow::Result<isize> {
 }
 
 pub fn part02(input: &str) -> anyhow::Result<usize> {
-    //     let stmts = parse(input);
-    //     let mut acc = 2026;
-    //     for stmt in stmts {
-    //         match stmt {
-    //             Expr::If { cond, then } => todo!(),
-    //             Expr::Add(lhs, rhs) => todo!(),
-    //             Expr::Sub(lhs, rhs) => {}
-    //             _ => panic!(),
+    // let stmts = parse(input);
+    // let mut acc = 2026;
+    // for stmt in stmts {
+    //     match stmt {
+    //         Expr::If { cond, then } => todo!(),
+    //         Expr::Add(lhs, rhs) => todo!(),
+    //         Expr::Sub(lhs, rhs) => {
+    //             if let Expr::Acc == *lhs {
+    //
+    //             } else {
+    //
+    //             }
     //         }
+    //         _ => panic!(),
     //     }
+    // }
     Ok(0)
 }
 
@@ -66,8 +72,8 @@ enum Expr {
     Num(Number),
     Acc,
     If { cond: Cond, then: Box<Expr> },
-    Add(Box<Expr>, Box<Expr>),
-    Sub(Box<Expr>, Box<Expr>),
+    Add(Box<Expr>),
+    Sub(Box<Expr>),
 }
 
 impl Expr {
@@ -89,8 +95,10 @@ fn parse(input: &str) -> Vec<Expr> {
         let rhs = Expr::acc_or_num(words.next().unwrap()).unwrap();
 
         let mut expr = match op {
-            "+" => Expr::Add(Box::new(lhs), Box::new(rhs)),
-            "-" => Expr::Sub(Box::new(lhs), Box::new(rhs)),
+            // lhs is always acc in +
+            "+" => Expr::Add(Box::new(rhs)),
+            // rhs is always acc in -
+            "-" => Expr::Sub(Box::new(lhs)),
             _ => panic!("invalid op {op}"),
         };
 
@@ -131,8 +139,8 @@ fn eval(expr: Expr, acc: isize) -> Option<Number> {
 
             if proceed { eval(*then, acc) } else { None }
         }
-        Expr::Add(lhs, rhs) => Some(eval(*lhs, acc).unwrap() + eval(*rhs, acc).unwrap()),
-        Expr::Sub(lhs, rhs) => Some(eval(*lhs, acc).unwrap() - eval(*rhs, acc).unwrap()),
+        Expr::Add(rhs) => Some(acc + eval(*rhs, acc).unwrap()),
+        Expr::Sub(lhs) => Some(eval(*lhs, acc).unwrap() - acc),
     }
 }
 
