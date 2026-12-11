@@ -1,4 +1,4 @@
-use std::str::FromStr;
+use std::{fmt::Display, str::FromStr};
 
 use anyhow::bail;
 
@@ -13,29 +13,70 @@ pub fn part01(input: &str) -> anyhow::Result<isize> {
     let stmts = parse(input);
     let mut acc = 2026;
     for stmt in stmts {
-        if let Some(new) = eval(stmt, acc) {
+        if let Some(new) = eval(&stmt, acc) {
             acc = new;
         }
     }
     Ok(acc)
 }
 
+// foward with ranges
+// MIN - MAX
+// acc + X => MIN+X - MAX+X
+// X - acc => (X-MAX) - (X-MIN)
+// acc + X if acc < Y =>
+//   for acc<Y => MIN+X - (Y-1)+X
+//   for acc>=Y => Y-MAX
+// acc + X if acc > Y =>
+//   for acc>Y => (Y+1)+X - MAX+X
+//   for acc<=Y => MIN - Y
+// X - acc if acc < Y =>
+//   for acc<Y => X-(Y-1) - X-MIN
+//   for acc>=Y => Y - MAX
+// X - acc if acc > Y =>
+//   for acc>Y => (X-MAX) - (X-(Y+1))
+//   for acc<=Y => MIN - Y
+
 pub fn part02(input: &str) -> anyhow::Result<usize> {
-    // let stmts = parse(input);
-    // let mut acc = 2026;
-    // for stmt in stmts {
-    //     match stmt {
-    //         Expr::If { cond, then } => todo!(),
-    //         // acc = acc[prev] + N
-    //         // acc[prev] = acc - N
-    //         Expr::Add(rhs) => {
-    //             acc = acc - eval(rhs, acc),
-    //         }
-    //         Expr::Sub(lhs) => {}
-    //         _ => panic!(),
-    //     }
-    // }
-    Ok(0)
+    let stmts = parse(input);
+    for stmt in stmts.iter().rev() {
+        let mut next = vec![];
+        for acc in accs {
+            match &stmt {
+                Expr::If { cond, then } => {
+                    if !cond.eval(acc) {
+                        next.push(acc);
+                    }
+
+                    let prev = match **then {
+                        Expr::Add(rhs) => acc - rhs,
+                        Expr::Sub(lhs) => lhs - acc,
+                        _ => {
+                            unreachable!("we don't support nested if statements around these parts")
+                        }
+                    };
+                    if cond.eval(prev) {
+                        next.push(prev);
+                    }
+                }
+                // acc = acc[prev] + N
+                // acc[prev] = acc - N
+                Expr::Add(rhs) => {
+                    next.push(acc - rhs);
+                }
+                // acc = N - acc[prev]
+                // acc + acc[prev] = N
+                // acc[prev] = N - acc
+                Expr::Sub(lhs) => {
+                    next.push(lhs - acc);
+                }
+            }
+        }
+
+        accs = next;
+    }
+
+    Ok(accs.len())
 }
 
 type Number = isize;
@@ -44,6 +85,25 @@ type Number = isize;
 struct Cond {
     cmp: Cmp,
     rhs: Number,
+}
+
+impl Cond {
+    fn eval(&self, acc: isize) -> bool {
+        match self.cmp {
+            Cmp::Lt => acc < self.rhs,
+            Cmp::Gt => acc > self.rhs,
+        }
+    }
+}
+
+impl Display for Cond {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let op = match self.cmp {
+            Cmp::Lt => "<",
+            Cmp::Gt => ">",
+        };
+        write!(f, "acc {op} {}", self.rhs)
+    }
 }
 
 #[derive(Debug)]
@@ -66,11 +126,19 @@ impl FromStr for Cmp {
 
 #[derive(Debug)]
 enum Expr {
-    Acc,
-    Num(Number),
     If { cond: Cond, then: Box<Expr> },
     Add(Number),
     Sub(Number),
+}
+
+impl Display for Expr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Expr::If { cond, then } => write!(f, "{then} if {cond}"),
+            Expr::Add(rhs) => write!(f, "acc + {rhs}"),
+            Expr::Sub(lhs) => write!(f, "{lhs} - acc"),
+        }
+    }
 }
 
 fn parse(input: &str) -> Vec<Expr> {
@@ -115,17 +183,14 @@ fn parse(input: &str) -> Vec<Expr> {
     exprs
 }
 
-fn eval(expr: Expr, acc: isize) -> Option<Number> {
+fn eval(expr: &Expr, acc: isize) -> Option<Number> {
     match expr {
-        Expr::Num(n) => Some(n),
-        Expr::Acc => Some(acc),
         Expr::If { cond, then } => {
-            let proceed = match cond.cmp {
-                Cmp::Lt => acc < cond.rhs,
-                Cmp::Gt => acc > cond.rhs,
-            };
-
-            if proceed { eval(*then, acc) } else { None }
+            if cond.eval(acc) {
+                eval(then, acc)
+            } else {
+                None
+            }
         }
         Expr::Add(rhs) => Some(acc + rhs),
         Expr::Sub(lhs) => Some(lhs - acc),

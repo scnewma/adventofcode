@@ -29,12 +29,12 @@ fn resolve(locations: &HashMap<String, Location>, name: &str) -> (usize, usize) 
     match &location.loc_type {
         LocationType::Coordinates(x, y) => (*x, *y),
         LocationType::Offset(n, dx, dy) => {
-            let (nx, ny) = resolve(locations, &n);
+            let (nx, ny) = resolve(locations, n);
             (nx.strict_add_signed(*dx), ny.strict_add_signed(*dy))
         }
         LocationType::Between(a, b) => {
-            let (ax, ay) = resolve(locations, &a);
-            let (bx, by) = resolve(locations, &b);
+            let (ax, ay) = resolve(locations, a);
+            let (bx, by) = resolve(locations, b);
             ((ax + bx) / 2, (ay + by) / 2)
         }
     }
